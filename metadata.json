@@ -1,0 +1,8 @@
+{
+  "name": "Student Life",
+  "description": "A hand-drawn student-life survival platformer by Mr. Amol Pandhare.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "PROGRESSIVE_WEB_APP"
+  ]
+}
