@@ -139,6 +139,9 @@ export function saveProgress(partial: Partial<SavedProgress>): SavedProgress {
   cachedProgress = next;
   try {
     localStorage.setItem(STORAGE_KEY_PROGRESS, JSON.stringify(next));
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('student-life-progress-changed', { detail: next }));
+    }
   } catch {
     // ignore
   }

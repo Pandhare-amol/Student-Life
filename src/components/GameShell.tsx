@@ -25,7 +25,7 @@ import {
 } from 'lucide-react';
 import { sound } from '../game/audio';
 import { StudentLifeEngine } from '../game/engine';
-import { clearLeaderboard, loadLeaderboard, loadProgress, saveProgress, unlockAchievement } from '../game/storage';
+import { clearLeaderboard, loadLeaderboard, loadProgress, saveProgress, unlockAchievement, SavedProgress } from '../game/storage';
 import {
   CHARACTERS,
   CharacterId,
@@ -43,6 +43,8 @@ import {
 } from '../game/challenges';
 import { StudentPortrait } from './StudentPortrait';
 import { OfflineIndicator, PWAInstallButton } from './PWAInstallButton';
+import { isSupabaseConfigured, supabase } from '../lib/supabase';
+import { getCloudUser, loadCloudProgress, requestMagicLink, saveCloudProgress, signOutCloud } from '../game/cloudSync';
 
 const WORLD_THEME_LABELS = ['School', 'College', 'Exams', 'Career', 'Success'] as const;
 const MILESTONE_LEVELS = [10, 25, 50, 100, 250, 500, 1000, 2500, 5000, 7500, 10000];
@@ -83,6 +85,8 @@ export function GameShell() {
   const [unlockedGadgets, setUnlockedGadgets] = useState<GadgetId[]>(initialSaved.unlockedGadgets);
   const [equippedGadget, setEquippedGadget] = useState<GadgetId | null>(initialSaved.equippedGadget);
   const [leaderboard, setLeaderboard] = useState<LeaderboardEntry[]>(() => loadLeaderboard());
+  const [cloudEmail, setCloudEmail] = useState<string | null>(null);
+  const [cloudBusy, setCloudBusy] = useState(false);
 
   const [achievements, setAchievements] = useState<Achievement[]>(() => {
     const saved = loadProgress();
@@ -215,6 +219,59 @@ export function GameShell() {
   }, []);
 
   // Keyboard listener
+  useEffect(() => {
+    if (!supabase) return;
+    let active = true;
+    const syncSession = async () => {
+      const user = await getCloudUser();
+      if (!active) return;
+      setCloudEmail(user?.email ?? null);
+      if (user) {
+        const cloudProgress = await loadCloudProgress();
+        if (cloudProgress && active) {
+          saveProgress(cloudProgress);
+        }
+      }
+    };
+    void syncSession();
+    const { data } = supabase.auth.onAuthStateChange((_event, session) => {
+      setCloudEmail(session?.user?.email ?? null);
+    });
+    const onProgressChanged = (event: Event) => {
+      const progress = (event as CustomEvent<SavedProgress>).detail;
+      if (cloudEmail && progress) void saveCloudProgress(progress);
+    };
+    window.addEventListener('student-life-progress-changed', onProgressChanged);
+    return () => {
+      active = false;
+      data.subscription.unsubscribe();
+      window.removeEventListener('student-life-progress-changed', onProgressChanged);
+    };
+  }, [cloudEmail]);
+
+  const handleCloudAccount = async () => {
+    if (!isSupabaseConfigured) {
+      setJumpHint('Online save is not configured for this build.');
+      return;
+    }
+    setCloudBusy(true);
+    try {
+      if (cloudEmail) {
+        await signOutCloud();
+        setCloudEmail(null);
+        setJumpHint('Signed out. Offline progress is still available.');
+      } else {
+        const email = window.prompt('Enter your email for a secure sign-in link:');
+        if (email?.trim()) {
+          const { error } = await requestMagicLink(email.trim());
+          setJumpHint(error ? 'Could not send the sign-in link.' : 'Check your email for the sign-in link.');
+        }
+      }
+    } finally {
+      setCloudBusy(false);
+    }
+  };
+
   useEffect(() => {
     const modalOpen = Boolean(
       showLeaderboard ||
@@ -694,6 +751,16 @@ export function GameShell() {
 
             <div className="flex items-center justify-end gap-2 ml-auto flex-wrap">
               <PWAInstallButton />
+              {isSupabaseConfigured && (
+                <button
+                  type="button"
+                  onClick={() => void handleCloudAccount()}
+                  disabled={cloudBusy}
+                  className="ink-button bg-[#fafafa] text-[#141414] min-h-10 px-3 py-2 rounded-lg text-xs font-bold whitespace-nowrap"
+                >
+                  {cloudBusy ? 'Connecting…' : cloudEmail ? 'Cloud Save ✓' : 'Cloud Save'}
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => {
