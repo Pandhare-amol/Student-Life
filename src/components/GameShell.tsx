@@ -87,6 +87,7 @@ export function GameShell() {
   const [leaderboard, setLeaderboard] = useState<LeaderboardEntry[]>(() => loadLeaderboard());
   const [cloudEmail, setCloudEmail] = useState<string | null>(null);
   const [cloudBusy, setCloudBusy] = useState(false);
+  const [cloudAuthPending, setCloudAuthPending] = useState(false);
 
   const [achievements, setAchievements] = useState<Achievement[]>(() => {
     const saved = loadProgress();
@@ -227,6 +228,10 @@ export function GameShell() {
       if (!active) return;
       setCloudEmail(user?.email ?? null);
       if (user) {
+        setCloudAuthPending(false);
+        window.localStorage.removeItem('student_life_auth_pending');
+      }
+      if (user) {
         const cloudProgress = await loadCloudProgress();
         if (cloudProgress && active) {
           saveProgress(cloudProgress);
@@ -235,11 +240,16 @@ export function GameShell() {
     };
     void syncSession();
     const { data } = supabase.auth.onAuthStateChange((_event, session) => {
-      setCloudEmail(session?.user?.email ?? null);
+      const email = session?.user?.email ?? null;
+      setCloudEmail(email);
+      if (email) {
+        setCloudAuthPending(false);
+        window.localStorage.removeItem('student_life_auth_pending');
+      }
     });
     const onProgressChanged = (event: Event) => {
       const progress = (event as CustomEvent<SavedProgress>).detail;
-      if (cloudEmail && progress) void saveCloudProgress(progress);
+      if (progress) void saveCloudProgress(progress);
     };
     window.addEventListener('student-life-progress-changed', onProgressChanged);
     return () => {
@@ -247,7 +257,7 @@ export function GameShell() {
       data.subscription.unsubscribe();
       window.removeEventListener('student-life-progress-changed', onProgressChanged);
     };
-  }, [cloudEmail]);
+  }, []);
 
   const handleCloudAccount = async () => {
     if (!isSupabaseConfigured) {
@@ -260,11 +270,17 @@ export function GameShell() {
         await signOutCloud();
         setCloudEmail(null);
         setJumpHint('Signed out. Offline progress is still available.');
+      } else if (cloudAuthPending || window.localStorage.getItem('student_life_auth_pending') === 'true') {
+        setJumpHint('Check your email and click the sign-in link. Your local progress is already saved.');
       } else {
         const email = window.prompt('Enter your email for a secure sign-in link:');
         if (email?.trim()) {
           const { error } = await requestMagicLink(email.trim());
-          setJumpHint(error ? 'Could not send the sign-in link.' : 'Check your email for the sign-in link.');
+          if (!error) {
+            setCloudAuthPending(true);
+            window.localStorage.setItem('student_life_auth_pending', 'true');
+          }
+          setJumpHint(error ? 'Could not send the sign-in link.' : 'Check your email once, then return here to finish setup.');
         }
       }
     } finally {
@@ -758,7 +774,7 @@ export function GameShell() {
                   disabled={cloudBusy}
                   className="ink-button bg-[#fafafa] text-[#141414] min-h-10 px-3 py-2 rounded-lg text-xs font-bold whitespace-nowrap"
                 >
-                  {cloudBusy ? 'Connecting…' : cloudEmail ? 'Cloud Save ✓' : 'Cloud Save'}
+                  {cloudBusy ? 'Connecting…' : cloudEmail ? 'Cloud Save ✓' : cloudAuthPending ? 'Check Email' : 'Create Account'}
                 </button>
               )}
               <button

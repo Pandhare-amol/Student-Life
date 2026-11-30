@@ -3,8 +3,8 @@ import { SavedProgress } from './storage';
 
 export async function getCloudUser() {
   if (!supabase) return null;
-  const { data } = await supabase.auth.getUser();
-  return data.user ?? null;
+  const { data } = await supabase.auth.getSession();
+  return data.session?.user ?? null;
 }
 
 export async function requestMagicLink(email: string) {
@@ -23,12 +23,13 @@ export async function signOutCloud() {
 export async function saveCloudProgress(progress: SavedProgress) {
   const user = await getCloudUser();
   if (!user || !supabase) return;
-  await supabase.from('profiles').upsert({
+  const { error } = await supabase.from('profiles').upsert({
     id: user.id,
     display_name: user.user_metadata?.name?.slice(0, 24) || 'Student',
     progress,
     updated_at: new Date().toISOString(),
   });
+  if (error) console.warn('Cloud progress sync unavailable:', error.message);
 }
 
 export async function loadCloudProgress(): Promise<SavedProgress | null> {
